@@ -1,7 +1,6 @@
 --[[
-	FRUIT FINDER (visual only)
+	FRUIT FINDER - DEMON EDITION (visual only)
 	It does not find, spawn or change anything in the game.
-	It only draws a UI with a loading bar that stops at a random 50-99%.
 ]]
 
 local Players = game:GetService("Players")
@@ -9,20 +8,23 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local SLOWNESS = 1 -- 2 = twice as slow, 0.5 = twice as fast
+local IMAGE_ID = "" -- optional: "rbxassetid://123" to use your own fruit picture
 
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
-
--- remove the old copy when executed again
+local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 local old = playerGui:FindFirstChild("FruitFinderUI")
 if old then
 	old:Destroy()
 end
 
 local rgb = Color3.fromRGB
-local GOLD = rgb(255, 196, 46)
-local DARK = rgb(12, 16, 32)
+local V = Vector2.new
 local WHITE = rgb(255, 255, 255)
+local DARK = rgb(10, 4, 18)
+local PURPLE = rgb(170, 70, 255)
+local LILAC = rgb(215, 160, 255)
+local RED = rgb(255, 30, 70)
+local PINK = rgb(255, 110, 180)
+local rng = Random.new()
 
 ---------------------------------------------------------------- helpers
 local function make(class, props, parent)
@@ -34,12 +36,29 @@ local function make(class, props, parent)
 	return obj
 end
 
+local function frame(parent, x, y, w, h, color, z)
+	return make("Frame", {
+		Position = UDim2.fromOffset(x, y),
+		Size = UDim2.fromOffset(w, h),
+		BackgroundColor3 = color or WHITE,
+		BorderSizePixel = 0,
+		ZIndex = z or 1,
+	}, parent)
+end
+
+local function layer(parent, z)
+	local f = frame(parent, 0, 0, 0, 0, WHITE, z)
+	f.BackgroundTransparency = 1
+	f.Size = UDim2.fromScale(1, 1)
+	return f
+end
+
 local function corner(parent, radius)
 	make("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
 end
 
 local function border(parent, color, thickness)
-	make("UIStroke", {
+	return make("UIStroke", {
 		Color = color,
 		Thickness = thickness,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -47,25 +66,74 @@ local function border(parent, color, thickness)
 end
 
 local function gradient(parent, top, bottom)
-	make("UIGradient", { Color = ColorSequence.new(top, bottom), Rotation = 90 }, parent)
+	return make("UIGradient", { Color = ColorSequence.new(top, bottom), Rotation = 90 }, parent)
 end
 
-local function label(parent, text, size, position, textSize, color)
+local function pulse(obj, seconds, goal)
+	TweenService:Create(obj, TweenInfo.new(seconds, Enum.EasingStyle.Sine,
+		Enum.EasingDirection.InOut, -1, true), goal):Play()
+end
+
+local function line(parent, a, b, thickness, color, z)
+	local d = b - a
+	local f = frame(parent, (a.X + b.X) / 2, (a.Y + b.Y) / 2,
+		d.Magnitude + 1, thickness, color, z)
+	f.AnchorPoint = V(0.5, 0.5)
+	f.Rotation = math.deg(math.atan2(d.Y, d.X))
+	return f
+end
+
+-- filled shape with a glowing outline
+local function shape(parent, points, top, bottom, outline, z)
+	local holder = layer(parent, z)
+	local minY, maxY = math.huge, -math.huge
+	for _, p in ipairs(points) do
+		minY, maxY = math.min(minY, p.Y), math.max(maxY, p.Y)
+	end
+	for y = math.floor(minY), math.ceil(maxY) - 1 do
+		local sy, xs = y + 0.5, {}
+		for i, a in ipairs(points) do
+			local b = points[i % #points + 1]
+			if (a.Y <= sy and b.Y > sy) or (b.Y <= sy and a.Y > sy) then
+				table.insert(xs, a.X + (sy - a.Y) / (b.Y - a.Y) * (b.X - a.X))
+			end
+		end
+		table.sort(xs)
+		local color = top:Lerp(bottom, (y - minY) / math.max(maxY - minY, 1))
+		for i = 1, #xs - 1, 2 do
+			frame(holder, xs[i], y, xs[i + 1] - xs[i], 1.4, color, 1)
+		end
+	end
+	for i, a in ipairs(points) do
+		line(holder, a, points[i % #points + 1], 1.6, outline, 2)
+	end
+	return holder
+end
+
+local function mirror(points, width)
+	local result = {}
+	for _, p in ipairs(points) do
+		table.insert(result, V(width - p.X, p.Y))
+	end
+	return result
+end
+
+local function label(parent, text, x, y, w, h, size, color, z)
 	local l = make("TextLabel", {
 		BackgroundTransparency = 1,
-		Size = size,
-		Position = position,
+		Position = UDim2.fromOffset(x, y),
+		Size = UDim2.fromOffset(w, h),
 		Font = Enum.Font.FredokaOne,
 		Text = text,
-		TextSize = textSize,
+		TextSize = size,
 		TextColor3 = color or WHITE,
-		ZIndex = 5,
+		ZIndex = z or 6,
 	}, parent)
 	make("UIStroke", { Color = DARK, Thickness = 2 }, l)
 	return l
 end
 
----------------------------------------------------------------- main box
+---------------------------------------------------------------- box + outer glow
 local gui = make("ScreenGui", {
 	Name = "FruitFinderUI",
 	ResetOnSpawn = false,
@@ -73,154 +141,207 @@ local gui = make("ScreenGui", {
 	DisplayOrder = 50,
 }, playerGui)
 
-local main = make("Frame", {
-	AnchorPoint = Vector2.new(0.5, 0.5),
+local root = make("Frame", {
+	AnchorPoint = V(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(300, 300),
-	BackgroundColor3 = rgb(22, 30, 58),
-	Active = true,
+	Size = UDim2.fromOffset(300, 340),
+	BackgroundTransparency = 1,
 }, gui)
-corner(main, 14)
-border(main, GOLD, 4)
 
-local background = make("Frame", {
-	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = WHITE,
-}, main)
-corner(background, 14)
-gradient(background, rgb(38, 56, 104), rgb(14, 18, 38))
-
--- shrink on small phone screens
-local scale = make("UIScale", {}, main)
 local camera = workspace.CurrentCamera
 if camera then
-	scale.Scale = math.clamp(camera.ViewportSize.Y / 420, 0.7, 1)
+	make("UIScale", { Scale = math.clamp(camera.ViewportSize.Y / 440, 0.6, 1) }, root)
 end
 
----------------------------------------------------------------- title bar
-local titleBar = make("Frame", {
-	Size = UDim2.new(1, -16, 0, 48),
-	Position = UDim2.fromOffset(8, 8),
-	BackgroundColor3 = WHITE,
-	Active = true,
-	ZIndex = 2,
-}, main)
+for i = 1, 5 do
+	local glow = frame(root, -i * 4, -i * 4, 300 + i * 8, 340 + i * 8, PURPLE, 0)
+	glow.BackgroundTransparency = 0.78 + i * 0.035
+	corner(glow, 14 + i * 4)
+	pulse(glow, 1.4, { BackgroundTransparency = 0.92 + i * 0.015, BackgroundColor3 = RED })
+end
+
+local main = frame(root, 0, 0, 300, 340, DARK, 1)
+main.Active = true
+corner(main, 14)
+local edge = gradient(border(main, WHITE, 4), PURPLE, RED)
+edge.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, PURPLE),
+	ColorSequenceKeypoint.new(0.5, PINK),
+	ColorSequenceKeypoint.new(1, RED),
+})
+TweenService:Create(edge, TweenInfo.new(3, Enum.EasingStyle.Linear,
+	Enum.EasingDirection.InOut, -1), { Rotation = 450 }):Play()
+
+local background = frame(main, 0, 0, 300, 340, WHITE, 0)
+corner(background, 14)
+gradient(background, rgb(48, 12, 78), rgb(10, 3, 18))
+
+---------------------------------------------------------------- spikes + spider webs
+local art = layer(main, 20)
+local spikes = {
+	{ V(-14, -14), V(26, -4), V(8, 4), V(14, 14), V(4, 8), V(-4, 34) },
+	{ V(-12, 354), V(30, 342), V(10, 336), V(16, 322), V(2, 328), V(-4, 300) },
+}
+for _, points in ipairs(spikes) do
+	shape(art, points, LILAC, rgb(90, 30, 150), LILAC, 1)
+	shape(art, mirror(points, 300), LILAC, rgb(90, 30, 150), LILAC, 1)
+end
+
+local function web(cornerPoint, dirX)
+	local function at(angle, radius)
+		local a = math.rad(angle)
+		return cornerPoint + V(math.cos(a) * radius * dirX, math.sin(a) * radius)
+	end
+	local silk = rgb(225, 220, 240)
+	for angle = 0, 90, 30 do
+		line(art, cornerPoint, at(angle, 48), 1, silk, 3)
+	end
+	for _, r in ipairs({ 17, 30, 43 }) do
+		for angle = 0, 60, 30 do
+			local middle = at(angle + 15, r * 0.82)
+			line(art, at(angle, r), middle, 1, silk, 3)
+			line(art, middle, at(angle + 30, r), 1, silk, 3)
+		end
+	end
+end
+web(V(2, 2), 1)
+web(V(298, 2), -1)
+
+---------------------------------------------------------------- title
+local titleBar = frame(main, 30, 12, 240, 40, WHITE, 5)
+titleBar.Active = true
 corner(titleBar, 10)
-gradient(titleBar, rgb(44, 150, 230), rgb(18, 74, 160))
-label(titleBar, "FRUIT FINDER", UDim2.fromScale(1, 1), UDim2.new(), 26, rgb(255, 224, 90))
+gradient(titleBar, rgb(110, 30, 170), rgb(45, 8, 75))
+border(titleBar, LILAC, 2)
+local title = label(titleBar, "FRUIT FINDER", 0, 0, 240, 40, 24)
+pulse(title, 1, { TextColor3 = PINK })
 
 local close = make("TextButton", {
-	Size = UDim2.fromOffset(28, 28),
-	Position = UDim2.new(1, -36, 0, 10),
-	BackgroundColor3 = rgb(220, 60, 60),
+	Position = UDim2.fromOffset(266, 16),
+	Size = UDim2.fromOffset(26, 26),
+	BackgroundColor3 = rgb(200, 30, 70),
 	Font = Enum.Font.FredokaOne,
 	Text = "X",
-	TextSize = 16,
+	TextSize = 15,
 	TextColor3 = WHITE,
-	ZIndex = 6,
-}, titleBar)
+	ZIndex = 30,
+}, main)
 corner(close, 8)
-border(close, DARK, 2)
+border(close, LILAC, 2)
 close.Activated:Connect(function()
 	gui:Destroy()
 end)
 
----------------------------------------------------------------- fruit icon
-local icon = make("Frame", {
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 0, 66),
-	Size = UDim2.fromOffset(90, 92),
-	BackgroundTransparency = 1,
-	ZIndex = 3,
-}, main)
+---------------------------------------------------------------- demon fruit
+local stage = frame(main, 50, 60, 200, 130, WHITE, 6)
+stage.BackgroundTransparency = 1
 
-local stem = make("Frame", {
-	Position = UDim2.fromOffset(41, 4),
-	Size = UDim2.fromOffset(8, 22),
-	Rotation = 12,
-	BackgroundColor3 = rgb(120, 78, 40),
-	ZIndex = 3,
-}, icon)
-corner(stem, 4)
-
-local leaf = make("Frame", {
-	Position = UDim2.fromOffset(48, 6),
-	Size = UDim2.fromOffset(30, 15),
-	Rotation = -25,
-	BackgroundColor3 = rgb(80, 200, 90),
-	ZIndex = 4,
-}, icon)
-corner(leaf, 8)
-border(leaf, DARK, 2)
-
-local fruit = make("Frame", {
-	Position = UDim2.fromOffset(11, 20),
-	Size = UDim2.fromOffset(68, 68),
-	BackgroundColor3 = rgb(160, 70, 220),
-	ZIndex = 4,
-}, icon)
-corner(fruit, 34)
-border(fruit, DARK, 3)
-
--- swirl spots
-for _, spot in ipairs({ { 12, 12, 16 }, { 40, 24, 12 }, { 20, 42, 14 } }) do
-	local dot = make("Frame", {
-		Position = UDim2.fromOffset(spot[1], spot[2]),
-		Size = UDim2.fromOffset(spot[3], spot[3]),
-		BackgroundColor3 = rgb(225, 165, 255),
-		ZIndex = 5,
-	}, fruit)
-	corner(dot, spot[3])
+for i = 1, 5 do
+	local size = 60 + i * 18
+	local aura = frame(stage, 100 - size / 2, 76 - size / 2, size, size, RED, 0)
+	aura.BackgroundTransparency = 0.82 + i * 0.025
+	corner(aura, size)
+	pulse(aura, 0.8 + i * 0.1, { BackgroundTransparency = 0.95 })
 end
 
----------------------------------------------------------------- loading area
-local status = label(main, "Ready to search!", UDim2.new(1, -20, 0, 24),
-	UDim2.fromOffset(10, 162), 18)
+local fruit = layer(stage, 2)
 
-local barBack = make("Frame", {
-	Position = UDim2.fromOffset(20, 194),
-	Size = UDim2.new(1, -40, 0, 26),
-	BackgroundColor3 = DARK,
-	ZIndex = 3,
-}, main)
+if IMAGE_ID ~= "" then
+	make("ImageLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Image = IMAGE_ID,
+		ScaleType = Enum.ScaleType.Fit,
+	}, fruit)
+else
+	local wing = { V(64, 70), V(40, 52), V(6, 50), V(22, 64), V(14, 86),
+		V(32, 78), V(38, 98), V(48, 86), V(64, 96) }
+	local horn = { V(70, 50), V(52, 40), V(44, 22), V(52, 4), V(58, 24), V(70, 34), V(86, 42) }
+	for _, points in ipairs({ wing, horn }) do
+		local z = points == wing and 1 or 4
+		shape(fruit, points, rgb(150, 0, 45), rgb(55, 0, 30), RED, z)
+		shape(fruit, mirror(points, 200), rgb(150, 0, 45), rgb(55, 0, 30), RED, z)
+	end
+
+	local stem = { V(100, 42), V(97, 28), V(102, 18), V(112, 15), V(118, 21), V(114, 28), V(108, 25) }
+	for i = 1, #stem - 1 do
+		line(fruit, stem[i], stem[i + 1], 7 - i * 0.6, rgb(190, 20, 60), 2)
+	end
+
+	local body = frame(fruit, 60, 40, 80, 78, WHITE, 3)
+	corner(body, 22)
+	gradient(body, rgb(125, 10, 70), rgb(28, 0, 24))
+	border(body, PINK, 2)
+
+	for _, spot in ipairs({ V(72, 46), V(88, 44), V(106, 47), V(122, 46), V(80, 55), V(116, 56) }) do
+		local dot = frame(fruit, spot.X, spot.Y, 9, 6, RED, 5)
+		corner(dot, 6)
+	end
+
+	local eye = { V(70, 62), V(94, 74), V(89, 83), V(76, 79) }
+	local mouth = { V(73, 89), V(83, 96), V(91, 90), V(100, 97), V(109, 90), V(117, 96),
+		V(127, 89), V(118, 108), V(109, 101), V(100, 111), V(91, 101), V(82, 108) }
+	for _, points in ipairs({ eye, mirror(eye, 200), mouth }) do
+		shape(fruit, points, WHITE, PINK, RED, 6)
+	end
+end
+
+pulse(fruit, 1.3, { Position = UDim2.fromOffset(0, -6) })
+
+-- rising embers
+task.spawn(function()
+	while gui.Parent do
+		local size = rng:NextInteger(3, 6)
+		local x = rng:NextInteger(30, 170)
+		local ember = frame(stage, x, 120, size, size, rng:NextNumber() < 0.5 and RED or PURPLE, 8)
+		corner(ember, size)
+		local rise = TweenService:Create(ember, TweenInfo.new(1.6), {
+			Position = UDim2.fromOffset(x + rng:NextInteger(-18, 18), rng:NextInteger(5, 50)),
+			BackgroundTransparency = 1,
+		})
+		rise.Completed:Connect(function()
+			ember:Destroy()
+		end)
+		rise:Play()
+		task.wait(0.15)
+	end
+end)
+
+---------------------------------------------------------------- loading bar + button
+local status = label(main, "Ready to search!", 10, 196, 280, 22, 17, LILAC)
+
+local barBack = frame(main, 24, 224, 252, 26, DARK, 5)
 corner(barBack, 13)
-border(barBack, GOLD, 2)
+border(barBack, PURPLE, 2)
 
-local fill = make("Frame", {
-	Size = UDim2.fromScale(0, 1),
-	BackgroundColor3 = WHITE,
-	ZIndex = 4,
-}, barBack)
+local fill = frame(barBack, 0, 0, 0, 0, WHITE, 1)
+fill.Size = UDim2.fromScale(0, 1)
 corner(fill, 13)
-gradient(fill, rgb(130, 255, 120), rgb(30, 170, 70))
+local fillGradient = gradient(fill, PINK, rgb(130, 20, 230))
+pulse(fillGradient, 0.7, { Offset = V(0, 0.4) })
+local percent = label(barBack, "0%", 0, 0, 252, 26, 16)
 
-local percent = label(barBack, "0%", UDim2.fromScale(1, 1), UDim2.new(), 16)
-
----------------------------------------------------------------- button
 local button = make("TextButton", {
-	Position = UDim2.fromOffset(40, 236),
-	Size = UDim2.new(1, -80, 0, 46),
+	Position = UDim2.fromOffset(45, 264),
+	Size = UDim2.fromOffset(210, 48),
 	BackgroundColor3 = WHITE,
-	AutoButtonColor = true,
 	Text = "",
-	ZIndex = 3,
+	ZIndex = 8,
 }, main)
 corner(button, 12)
-border(button, DARK, 3)
-gradient(button, rgb(255, 214, 70), rgb(235, 130, 20))
-local buttonText = label(button, "FIND FRUIT", UDim2.fromScale(1, 1), UDim2.new(), 22)
+gradient(button, rgb(200, 60, 255), rgb(150, 0, 60))
+pulse(border(button, LILAC, 2), 0.8, { Color = RED, Thickness = 5 })
+local buttonText = label(button, "FIND FRUIT", 0, 0, 210, 48, 22)
 
----------------------------------------------------------------- loading
-local rng = Random.new()
+local orb = frame(main, 132, 322, 36, 36, WHITE, 25)
+corner(orb, 18)
+gradient(orb, PURPLE, rgb(40, 0, 60))
+pulse(border(orb, LILAC, 3), 1.2, { Color = RED })
+
+---------------------------------------------------------------- loading logic
 local searching = false
-
-local messages = {
-	"Searching the seas",
-	"Checking under trees",
-	"Scanning islands",
-	"Asking the pirates",
-	"Looking for fruits",
-}
+local messages = { "Summoning the demon", "Searching the seas", "Scanning islands",
+	"Sensing dark energy", "Looking for fruits" }
 
 button.Activated:Connect(function()
 	if searching then
@@ -229,77 +350,59 @@ button.Activated:Connect(function()
 	searching = true
 	button.AutoButtonColor = false
 	buttonText.Text = "SEARCHING..."
-
 	local stopAt = rng:NextInteger(50, 99)
 
-	-- animated status text
 	task.spawn(function()
-		local tick = 0
+		local count = 0
 		while gui.Parent do
-			local message = messages[(math.floor(tick / 12) % #messages) + 1]
-			status.Text = message .. string.rep(".", tick % 3 + 1)
-			tick += 1
+			status.Text = messages[math.floor(count / 12) % #messages + 1]
+				.. string.rep(".", count % 3 + 1)
+			count += 1
 			task.wait(0.5)
 		end
 	end)
 
-	-- slow bar that gets slower near the end, then stops
 	task.spawn(function()
 		for i = 1, stopAt do
-			local nearEnd = (i / stopAt) ^ 3
-			local delayTime = 0.35 + nearEnd * 3 + rng:NextNumber(0, 0.5)
-
+			local delayTime = 0.35 + (i / stopAt) ^ 3 * 3 + rng:NextNumber(0, 0.5)
 			if rng:NextNumber() < 0.08 then
-				delayTime += rng:NextNumber(2, 5) -- random "stuck" moment
+				delayTime += rng:NextNumber(2, 5)
 			end
-
 			task.wait(delayTime * SLOWNESS)
-
 			if not gui.Parent then
 				return
 			end
-
-			TweenService:Create(fill, TweenInfo.new(0.25), {
-				Size = UDim2.fromScale(i / 100, 1),
-			}):Play()
+			TweenService:Create(fill, TweenInfo.new(0.25), { Size = UDim2.fromScale(i / 100, 1) }):Play()
 			percent.Text = i .. "%"
 		end
 	end)
 end)
 
 ---------------------------------------------------------------- drag (mouse + touch)
-local dragging, dragStart, startPosition, dragInput
+local dragInput, dragStart, startPosition
 
 titleBar.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1
 		or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = true
-		dragInput = input
-		dragStart = input.Position
-		startPosition = main.Position
+		dragInput, dragStart, startPosition = input, input.Position, root.Position
 	end
 end)
 
-local moveConnection = UserInputService.InputChanged:Connect(function(input)
-	if not dragging then
-		return
-	end
-	if input.UserInputType == Enum.UserInputType.MouseMovement or input == dragInput then
-		local delta = input.Position - dragStart
-		main.Position = UDim2.new(
-			startPosition.X.Scale, startPosition.X.Offset + delta.X,
-			startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
-		)
+local moved = UserInputService.InputChanged:Connect(function(input)
+	if dragInput and (input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		local d = input.Position - dragStart
+		root.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + d.X,
+			startPosition.Y.Scale, startPosition.Y.Offset + d.Y)
 	end
 end)
 
-local endConnection = UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input == dragInput then
-		dragging = false
+local ended = UserInputService.InputEnded:Connect(function(input)
+	if input == dragInput or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragInput = nil
 	end
 end)
 
 gui.Destroying:Connect(function()
-	moveConnection:Disconnect()
-	endConnection:Disconnect()
+	moved:Disconnect()
+	ended:Disconnect()
 end)
