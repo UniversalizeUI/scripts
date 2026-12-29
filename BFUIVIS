@@ -1,269 +1,305 @@
--- Paste ALL of this into the Studio command bar, press Enter, then press Play.
-local StarterGui = game:GetService("StarterGui")
-if game:GetService("RunService"):IsRunning() then
-	warn("SeaMenu: press Stop first, then run this again.")
-	return
-end
+--[[
+	FRUIT FINDER (visual only)
+	It does not find, spawn or change anything in the game.
+	It only draws a UI with a loading bar that stops at a random 50-99%.
+]]
 
-local old = StarterGui:FindFirstChild("SeaMenu")
-if old then old:Destroy() end
-
-local gui = Instance.new("ScreenGui")
-gui.Name = "SeaMenu"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 10
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-
-local client = Instance.new("LocalScript")
-client.Name = "SeaMenuClient"
-client.Source = [==[
+local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local GuiService = game:GetService("GuiService")
-local gui = script.Parent
 
-local NAVY = Color3.fromRGB(17, 34, 58)
-local PANEL = Color3.fromRGB(29, 55, 90)
-local GOLD = Color3.fromRGB(255, 196, 46)
-local SEA = Color3.fromRGB(28, 150, 214)
-local GREEN = Color3.fromRGB(70, 190, 90)
-local RED = Color3.fromRGB(226, 70, 70)
-local WHITE = Color3.new(1, 1, 1)
-local INK = Color3.fromRGB(8, 14, 24)
-local FONT = Enum.Font.FredokaOne
+local SLOWNESS = 1 -- 2 = twice as slow, 0.5 = twice as fast
 
-local function new(class, props, parent)
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- remove the old copy when executed again
+local old = playerGui:FindFirstChild("FruitFinderUI")
+if old then
+	old:Destroy()
+end
+
+local rgb = Color3.fromRGB
+local GOLD = rgb(255, 196, 46)
+local DARK = rgb(12, 16, 32)
+local WHITE = rgb(255, 255, 255)
+
+---------------------------------------------------------------- helpers
+local function make(class, props, parent)
 	local obj = Instance.new(class)
-	for k, v in pairs(props) do obj[k] = v end
+	for key, value in pairs(props) do
+		obj[key] = value
+	end
 	obj.Parent = parent
 	return obj
 end
 
-local function round(obj, r)
-	new("UICorner", {CornerRadius = UDim.new(0, r or 10)}, obj)
+local function corner(parent, radius)
+	make("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
 end
 
-local function outline(obj, color, thick)
-	new("UIStroke", {
-		Color = color or INK,
-		Thickness = thick or 3,
+local function border(parent, color, thickness)
+	make("UIStroke", {
+		Color = color,
+		Thickness = thickness,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-	}, obj)
-end
-
-local function shade(obj, top, bottom)
-	obj.BackgroundColor3 = WHITE
-	new("UIGradient", {Color = ColorSequence.new(top, bottom), Rotation = 90}, obj)
-end
-
-local function frame(parent, size, pos, color)
-	return new("Frame", {Size = size, Position = pos, BackgroundColor3 = color or PANEL, BorderSizePixel = 0}, parent)
-end
-
-local function label(parent, text, size, pos, textSize, color)
-	return new("TextLabel", {
-		Text = text, Size = size, Position = pos, BackgroundTransparency = 1,
-		Font = FONT, TextSize = textSize, TextColor3 = color or WHITE,
-		TextStrokeTransparency = 0, TextStrokeColor3 = INK, TextWrapped = true,
 	}, parent)
 end
 
-local function button(parent, text, size, pos, color, textSize)
-	local b = new("TextButton", {Text = "", Size = size, Position = pos, BorderSizePixel = 0}, parent)
-	shade(b, color:Lerp(WHITE, 0.2), color:Lerp(INK, 0.2))
-	round(b, 8)
-	outline(b)
-	local t = label(b, text, UDim2.fromScale(1, 1), UDim2.new(), textSize or 18)
-	local scale = new("UIScale", {}, b)
-	local function zoom(n) TweenService:Create(scale, TweenInfo.new(0.1), {Scale = n}):Play() end
-	b.MouseEnter:Connect(function() zoom(1.05) end)
-	b.MouseLeave:Connect(function() zoom(1) end)
-	b.MouseButton1Down:Connect(function() zoom(0.95) end)
-	b.MouseButton1Up:Connect(function() zoom(1) end)
-	return b, t
+local function gradient(parent, top, bottom)
+	make("UIGradient", { Color = ColorSequence.new(top, bottom), Rotation = 90 }, parent)
 end
 
--- MAIN WINDOW
-local window = frame(gui, UDim2.fromOffset(580, 380), UDim2.fromScale(0.5, 0.5))
-window.AnchorPoint = Vector2.new(0.5, 0.5)
-window.Visible = false
-shade(window, PANEL, NAVY)
-round(window, 16)
-outline(window, GOLD, 4)
-local windowScale = new("UIScale", {}, window)
+local function label(parent, text, size, position, textSize, color)
+	local l = make("TextLabel", {
+		BackgroundTransparency = 1,
+		Size = size,
+		Position = position,
+		Font = Enum.Font.FredokaOne,
+		Text = text,
+		TextSize = textSize,
+		TextColor3 = color or WHITE,
+		ZIndex = 5,
+	}, parent)
+	make("UIStroke", { Color = DARK, Thickness = 2 }, l)
+	return l
+end
 
-local header = frame(window, UDim2.new(1, -20, 0, 52), UDim2.fromOffset(10, 10))
-shade(header, SEA, Color3.fromRGB(17, 90, 150))
-round(header, 10)
-outline(header)
-label(header, "⚓ Grand Tides", UDim2.new(0.5, 0, 1, 0), UDim2.fromOffset(8, 0), 26, GOLD)
-local coins = 5000
-local coinText = label(header, "$ 5000", UDim2.new(0, 150, 1, 0), UDim2.new(1, -205, 0, 0), 20, Color3.fromRGB(140, 255, 130))
-local close = button(header, "X", UDim2.fromOffset(38, 38), UDim2.new(1, -45, 0, 7), RED, 22)
+---------------------------------------------------------------- main box
+local gui = make("ScreenGui", {
+	Name = "FruitFinderUI",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	DisplayOrder = 50,
+}, playerGui)
 
-local pages, tabs = {}, {}
-local firstTab
-local function showPage(name)
-	for n, p in pairs(pages) do
-		p.Visible = (n == name)
-		tabs[n].TextColor3 = (n == name) and GOLD or WHITE
+local main = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(300, 300),
+	BackgroundColor3 = rgb(22, 30, 58),
+	Active = true,
+}, gui)
+corner(main, 14)
+border(main, GOLD, 4)
+
+local background = make("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = WHITE,
+}, main)
+corner(background, 14)
+gradient(background, rgb(38, 56, 104), rgb(14, 18, 38))
+
+-- shrink on small phone screens
+local scale = make("UIScale", {}, main)
+local camera = workspace.CurrentCamera
+if camera then
+	scale.Scale = math.clamp(camera.ViewportSize.Y / 420, 0.7, 1)
+end
+
+---------------------------------------------------------------- title bar
+local titleBar = make("Frame", {
+	Size = UDim2.new(1, -16, 0, 48),
+	Position = UDim2.fromOffset(8, 8),
+	BackgroundColor3 = WHITE,
+	Active = true,
+	ZIndex = 2,
+}, main)
+corner(titleBar, 10)
+gradient(titleBar, rgb(44, 150, 230), rgb(18, 74, 160))
+label(titleBar, "FRUIT FINDER", UDim2.fromScale(1, 1), UDim2.new(), 26, rgb(255, 224, 90))
+
+local close = make("TextButton", {
+	Size = UDim2.fromOffset(28, 28),
+	Position = UDim2.new(1, -36, 0, 10),
+	BackgroundColor3 = rgb(220, 60, 60),
+	Font = Enum.Font.FredokaOne,
+	Text = "X",
+	TextSize = 16,
+	TextColor3 = WHITE,
+	ZIndex = 6,
+}, titleBar)
+corner(close, 8)
+border(close, DARK, 2)
+close.Activated:Connect(function()
+	gui:Destroy()
+end)
+
+---------------------------------------------------------------- fruit icon
+local icon = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 66),
+	Size = UDim2.fromOffset(90, 92),
+	BackgroundTransparency = 1,
+	ZIndex = 3,
+}, main)
+
+local stem = make("Frame", {
+	Position = UDim2.fromOffset(41, 4),
+	Size = UDim2.fromOffset(8, 22),
+	Rotation = 12,
+	BackgroundColor3 = rgb(120, 78, 40),
+	ZIndex = 3,
+}, icon)
+corner(stem, 4)
+
+local leaf = make("Frame", {
+	Position = UDim2.fromOffset(48, 6),
+	Size = UDim2.fromOffset(30, 15),
+	Rotation = -25,
+	BackgroundColor3 = rgb(80, 200, 90),
+	ZIndex = 4,
+}, icon)
+corner(leaf, 8)
+border(leaf, DARK, 2)
+
+local fruit = make("Frame", {
+	Position = UDim2.fromOffset(11, 20),
+	Size = UDim2.fromOffset(68, 68),
+	BackgroundColor3 = rgb(160, 70, 220),
+	ZIndex = 4,
+}, icon)
+corner(fruit, 34)
+border(fruit, DARK, 3)
+
+-- swirl spots
+for _, spot in ipairs({ { 12, 12, 16 }, { 40, 24, 12 }, { 20, 42, 14 } }) do
+	local dot = make("Frame", {
+		Position = UDim2.fromOffset(spot[1], spot[2]),
+		Size = UDim2.fromOffset(spot[3], spot[3]),
+		BackgroundColor3 = rgb(225, 165, 255),
+		ZIndex = 5,
+	}, fruit)
+	corner(dot, spot[3])
+end
+
+---------------------------------------------------------------- loading area
+local status = label(main, "Ready to search!", UDim2.new(1, -20, 0, 24),
+	UDim2.fromOffset(10, 162), 18)
+
+local barBack = make("Frame", {
+	Position = UDim2.fromOffset(20, 194),
+	Size = UDim2.new(1, -40, 0, 26),
+	BackgroundColor3 = DARK,
+	ZIndex = 3,
+}, main)
+corner(barBack, 13)
+border(barBack, GOLD, 2)
+
+local fill = make("Frame", {
+	Size = UDim2.fromScale(0, 1),
+	BackgroundColor3 = WHITE,
+	ZIndex = 4,
+}, barBack)
+corner(fill, 13)
+gradient(fill, rgb(130, 255, 120), rgb(30, 170, 70))
+
+local percent = label(barBack, "0%", UDim2.fromScale(1, 1), UDim2.new(), 16)
+
+---------------------------------------------------------------- button
+local button = make("TextButton", {
+	Position = UDim2.fromOffset(40, 236),
+	Size = UDim2.new(1, -80, 0, 46),
+	BackgroundColor3 = WHITE,
+	AutoButtonColor = true,
+	Text = "",
+	ZIndex = 3,
+}, main)
+corner(button, 12)
+border(button, DARK, 3)
+gradient(button, rgb(255, 214, 70), rgb(235, 130, 20))
+local buttonText = label(button, "FIND FRUIT", UDim2.fromScale(1, 1), UDim2.new(), 22)
+
+---------------------------------------------------------------- loading
+local rng = Random.new()
+local searching = false
+
+local messages = {
+	"Searching the seas",
+	"Checking under trees",
+	"Scanning islands",
+	"Asking the pirates",
+	"Looking for fruits",
+}
+
+button.Activated:Connect(function()
+	if searching then
+		return
 	end
-end
+	searching = true
+	button.AutoButtonColor = false
+	buttonText.Text = "SEARCHING..."
 
-for i, name in ipairs({"Stats", "Shop", "Items", "Settings"}) do
-	local tab, text = button(window, name, UDim2.fromOffset(120, 46), UDim2.fromOffset(12, 74 + (i - 1) * 58), SEA, 20)
-	tabs[name] = text
-	firstTab = firstTab or tab
-	local page = frame(window, UDim2.new(1, -154, 1, -84), UDim2.fromOffset(144, 72), INK)
-	page.BackgroundTransparency = 0.45
-	page.Visible = false
-	round(page, 10)
-	pages[name] = page
-	tab.Activated:Connect(function() showPage(name) end)
-end
+	local stopAt = rng:NextInteger(50, 99)
 
--- STATS
-local points = 15
-local stats = pages.Stats
-label(stats, "Level 1", UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 6), 22, GOLD)
-local pointText = label(stats, "Stat points: 15", UDim2.new(1, 0, 0, 24), UDim2.fromOffset(0, 36), 17)
-for i, name in ipairs({"Melee", "Defense", "Sword", "Power"}) do
-	local row = frame(stats, UDim2.new(1, -20, 0, 48), UDim2.fromOffset(10, 66 + (i - 1) * 56))
-	round(row, 8)
-	outline(row)
-	local value = 1
-	local text = label(row, name .. ": 1", UDim2.new(1, -70, 1, 0), UDim2.fromOffset(12, 0), 20)
-	text.TextXAlignment = Enum.TextXAlignment.Left
-	button(row, "+", UDim2.fromOffset(40, 36), UDim2.new(1, -48, 0, 6), GREEN, 26).Activated:Connect(function()
-		if points <= 0 then return end
-		points -= 1
-		value += 1
-		text.Text = name .. ": " .. value
-		pointText.Text = "Stat points: " .. points
-	end)
-end
-
--- ITEMS
-local itemText = label(pages.Items, "No items yet. Buy one in the Shop.", UDim2.new(1, -24, 1, -24), UDim2.fromOffset(12, 12), 20)
-local owned = {}
-
--- SHOP
-for i, item in ipairs({{"Iron Cutlass", 1000}, {"Flintlock", 1500}, {"Storm Fruit", 3500}, {"Sky Boots", 800}}) do
-	local name, price = item[1], item[2]
-	local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
-	local card = frame(pages.Shop, UDim2.new(0.5, -15, 0.5, -15), UDim2.new(col * 0.5, col == 0 and 10 or 5, row * 0.5, row == 0 and 10 or 5))
-	round(card, 10)
-	outline(card)
-	label(card, name, UDim2.new(1, 0, 0, 40), UDim2.fromOffset(0, 8), 19)
-	local buy, buyText = button(card, "$ " .. price, UDim2.new(1, -30, 0, 38), UDim2.new(0, 15, 1, -50), GREEN)
-	buy.Activated:Connect(function()
-		if table.find(owned, name) then return end
-		if coins < price then
-			buyText.Text = "Not enough!"
-			task.delay(1, function() buyText.Text = "$ " .. price end)
-			return
+	-- animated status text
+	task.spawn(function()
+		local tick = 0
+		while gui.Parent do
+			local message = messages[(math.floor(tick / 12) % #messages) + 1]
+			status.Text = message .. string.rep(".", tick % 3 + 1)
+			tick += 1
+			task.wait(0.5)
 		end
-		coins -= price
-		table.insert(owned, name)
-		coinText.Text = "$ " .. coins
-		buyText.Text = "Owned"
-		itemText.Text = "Your items\n\n" .. table.concat(owned, "\n")
 	end)
-end
 
--- SETTINGS
-local blur = new("BlurEffect", {Name = "SeaMenuBlur", Size = 12, Enabled = false}, game:GetService("Lighting"))
-local useBlur = true
-label(pages.Settings, "Open or close: Menu button, M key, or Y on a controller", UDim2.new(1, -20, 0, 60), UDim2.fromOffset(10, 20), 19)
-local blurButton, blurText = button(pages.Settings, "Background blur: On", UDim2.fromOffset(260, 46), UDim2.new(0.5, -130, 0, 100), SEA)
-blurButton.Activated:Connect(function()
-	useBlur = not useBlur
-	blur.Enabled = useBlur
-	blurText.Text = "Background blur: " .. (useBlur and "On" or "Off")
+	-- slow bar that gets slower near the end, then stops
+	task.spawn(function()
+		for i = 1, stopAt do
+			local nearEnd = (i / stopAt) ^ 3
+			local delayTime = 0.35 + nearEnd * 3 + rng:NextNumber(0, 0.5)
+
+			if rng:NextNumber() < 0.08 then
+				delayTime += rng:NextNumber(2, 5) -- random "stuck" moment
+			end
+
+			task.wait(delayTime * SLOWNESS)
+
+			if not gui.Parent then
+				return
+			end
+
+			TweenService:Create(fill, TweenInfo.new(0.25), {
+				Size = UDim2.fromScale(i / 100, 1),
+			}):Play()
+			percent.Text = i .. "%"
+		end
+	end)
 end)
 
--- OPEN / CLOSE
-local openButton = button(gui, "⚓ Menu", UDim2.fromOffset(120, 52), UDim2.new(0, 14, 0.5, -26), SEA, 22)
-openButton.Visible = false
-local isOpen, ready = false, false
+---------------------------------------------------------------- drag (mouse + touch)
+local dragging, dragStart, startPosition, dragInput
 
-local function fit()
-	local v = gui.AbsoluteSize
-	return math.min(math.max(1, v.Y / 900), v.X / 620, v.Y / 420)
-end
-
-local function setOpen(state)
-	if not ready or state == isOpen then return end
-	isOpen = state
-	blur.Enabled = state and useBlur
-	if state then
-		window.Visible = true
-		windowScale.Scale = fit() * 0.6
-		TweenService:Create(windowScale, TweenInfo.new(0.3, Enum.EasingStyle.Back), {Scale = fit()}):Play()
-		if UserInputService:GetLastInputType().Name:find("Gamepad") then
-			GuiService.SelectedObject = firstTab
-		end
-	else
-		window.Visible = false
-		GuiService.SelectedObject = nil
+titleBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragInput = input
+		dragStart = input.Position
+		startPosition = main.Position
 	end
-end
-
-gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-	if isOpen then windowScale.Scale = fit() end
 end)
 
-openButton.Activated:Connect(function() setOpen(not isOpen) end)
-close.Activated:Connect(function() setOpen(false) end)
-UserInputService.InputBegan:Connect(function(input, processed)
-	local pad = input.KeyCode == Enum.KeyCode.ButtonY
-	if pad or (not processed and input.KeyCode == Enum.KeyCode.M) then setOpen(not isOpen) end
+local moveConnection = UserInputService.InputChanged:Connect(function(input)
+	if not dragging then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input == dragInput then
+		local delta = input.Position - dragStart
+		main.Position = UDim2.new(
+			startPosition.X.Scale, startPosition.X.Offset + delta.X,
+			startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
+		)
+	end
 end)
-showPage("Stats")
 
--- LOADING SCREEN
-local loading = new("CanvasGroup", {Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 20, Active = true}, gui)
-loading.BackgroundTransparency = 1
-shade(frame(loading, UDim2.fromScale(1, 1), UDim2.new()), Color3.fromRGB(40, 170, 230), Color3.fromRGB(8, 32, 66))
+local endConnection = UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input == dragInput then
+		dragging = false
+	end
+end)
 
-local wheel = label(loading, "⚓", UDim2.fromOffset(100, 100), UDim2.fromScale(0.5, 0.28), 76, GOLD)
-wheel.AnchorPoint = Vector2.new(0.5, 0.5)
-wheel.Rotation = -20
-TweenService:Create(wheel, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Rotation = 20}):Play()
-
-label(loading, "Grand Tides", UDim2.new(1, 0, 0, 70), UDim2.fromScale(0, 0.43), 56, GOLD)
-local bar = frame(loading, UDim2.new(0.5, 0, 0, 28), UDim2.fromScale(0.25, 0.62), INK)
-round(bar, 14)
-outline(bar, WHITE, 3)
-local fill = frame(bar, UDim2.fromScale(0, 1), UDim2.new())
-shade(fill, Color3.fromRGB(255, 225, 90), Color3.fromRGB(240, 140, 20))
-round(fill, 14)
-local percent = label(bar, "0%", UDim2.fromScale(1, 1), UDim2.new(), 18)
-percent.ZIndex = 2
-local tip = label(loading, "", UDim2.new(0.8, 0, 0, 40), UDim2.fromScale(0.1, 0.71), 20)
-
-local tips = {"Hoisting the sails...", "Charting the islands...", "Sharpening cutlasses...", "Ready to set sail!"}
-for i = 0, 100 do
-	fill.Size = UDim2.fromScale(i / 100, 1)
-	fill.Visible = i > 0
-	percent.Text = i .. "%"
-	tip.Text = tips[math.clamp(math.floor(i / 30) + 1, 1, #tips)]
-	task.wait(0.04)
-end
-task.wait(0.4)
-
-local fade = TweenService:Create(loading, TweenInfo.new(0.6), {GroupTransparency = 1})
-fade:Play()
-fade.Completed:Wait()
-loading:Destroy()
-
-ready = true
-openButton.Visible = true
-setOpen(true)
-]==]
-
-client.Parent = gui
-gui.Parent = StarterGui
-game:GetService("ChangeHistoryService"):SetWaypoint("Add SeaMenu")
-print("SeaMenu installed in StarterGui. Press Play to see it.")
+gui.Destroying:Connect(function()
+	moveConnection:Disconnect()
+	endConnection:Disconnect()
+end)
