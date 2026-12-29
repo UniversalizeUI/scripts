@@ -1,5 +1,9 @@
 -- Paste ALL of this into the Studio command bar, press Enter, then press Play.
 local StarterGui = game:GetService("StarterGui")
+if game:GetService("RunService"):IsRunning() then
+	warn("SeaMenu: press Stop first, then run this again.")
+	return
+end
 
 local old = StarterGui:FindFirstChild("SeaMenu")
 if old then old:Destroy() end
@@ -16,6 +20,7 @@ client.Name = "SeaMenuClient"
 client.Source = [==[
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local gui = script.Parent
 
 local NAVY = Color3.fromRGB(17, 34, 58)
@@ -98,6 +103,7 @@ local coinText = label(header, "$ 5000", UDim2.new(0, 150, 1, 0), UDim2.new(1, -
 local close = button(header, "X", UDim2.fromOffset(38, 38), UDim2.new(1, -45, 0, 7), RED, 22)
 
 local pages, tabs = {}, {}
+local firstTab
 local function showPage(name)
 	for n, p in pairs(pages) do
 		p.Visible = (n == name)
@@ -108,6 +114,7 @@ end
 for i, name in ipairs({"Stats", "Shop", "Items", "Settings"}) do
 	local tab, text = button(window, name, UDim2.fromOffset(120, 46), UDim2.fromOffset(12, 74 + (i - 1) * 58), SEA, 20)
 	tabs[name] = text
+	firstTab = firstTab or tab
 	local page = frame(window, UDim2.new(1, -154, 1, -84), UDim2.fromOffset(144, 72), INK)
 	page.BackgroundTransparency = 0.45
 	page.Visible = false
@@ -168,7 +175,7 @@ end
 -- SETTINGS
 local blur = new("BlurEffect", {Name = "SeaMenuBlur", Size = 12, Enabled = false}, game:GetService("Lighting"))
 local useBlur = true
-label(pages.Settings, "Press M to open or close the menu", UDim2.new(1, -20, 0, 60), UDim2.fromOffset(10, 20), 19)
+label(pages.Settings, "Open or close: Menu button, M key, or Y on a controller", UDim2.new(1, -20, 0, 60), UDim2.fromOffset(10, 20), 19)
 local blurButton, blurText = button(pages.Settings, "Background blur: On", UDim2.fromOffset(260, 46), UDim2.new(0.5, -130, 0, 100), SEA)
 blurButton.Activated:Connect(function()
 	useBlur = not useBlur
@@ -183,7 +190,7 @@ local isOpen, ready = false, false
 
 local function fit()
 	local v = gui.AbsoluteSize
-	return math.min(1, v.X / 620, v.Y / 420)
+	return math.min(math.max(1, v.Y / 900), v.X / 620, v.Y / 420)
 end
 
 local function setOpen(state)
@@ -194,15 +201,24 @@ local function setOpen(state)
 		window.Visible = true
 		windowScale.Scale = fit() * 0.6
 		TweenService:Create(windowScale, TweenInfo.new(0.3, Enum.EasingStyle.Back), {Scale = fit()}):Play()
+		if UserInputService:GetLastInputType().Name:find("Gamepad") then
+			GuiService.SelectedObject = firstTab
+		end
 	else
 		window.Visible = false
+		GuiService.SelectedObject = nil
 	end
 end
+
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	if isOpen then windowScale.Scale = fit() end
+end)
 
 openButton.Activated:Connect(function() setOpen(not isOpen) end)
 close.Activated:Connect(function() setOpen(false) end)
 UserInputService.InputBegan:Connect(function(input, processed)
-	if not processed and input.KeyCode == Enum.KeyCode.M then setOpen(not isOpen) end
+	local pad = input.KeyCode == Enum.KeyCode.ButtonY
+	if pad or (not processed and input.KeyCode == Enum.KeyCode.M) then setOpen(not isOpen) end
 end)
 showPage("Stats")
 
@@ -211,7 +227,7 @@ local loading = new("CanvasGroup", {Size = UDim2.fromScale(1, 1), BorderSizePixe
 loading.BackgroundTransparency = 1
 shade(frame(loading, UDim2.fromScale(1, 1), UDim2.new()), Color3.fromRGB(40, 170, 230), Color3.fromRGB(8, 32, 66))
 
-local wheel = label(loading, "⚓", UDim2.fromOffset(120, 120), UDim2.fromScale(0.5, 0.3), 90, GOLD)
+local wheel = label(loading, "⚓", UDim2.fromOffset(100, 100), UDim2.fromScale(0.5, 0.28), 76, GOLD)
 wheel.AnchorPoint = Vector2.new(0.5, 0.5)
 wheel.Rotation = -20
 TweenService:Create(wheel, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Rotation = 20}):Play()
